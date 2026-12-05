@@ -1,11 +1,9 @@
 const express = require('express');
 const app = express();
 
-// ပုံ (Base64) နှင့် ဖိုင်ဆိုဒ်ကြီးများ လက်ခံနိုင်ရန် 15MB အထိ တိုးမြှင့်ထားခြင်း
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ limit: '15mb', extended: true }));
 
-// Render ရဲ့ Environment Variables ထဲက GROQ_KEY_1, GROQ_KEY_2... အားလုံးကို ရှာဖတ်ခြင်း
 function getApiKeys() {
   const keys = [];
   for (const [envName, envValue] of Object.entries(process.env)) {
@@ -16,81 +14,121 @@ function getApiKeys() {
   return keys;
 }
 
-// Server အခြေအနေ စစ်ဆေးရန်
 app.get('/', (req, res) => {
   const keys = getApiKeys();
-  res.send(`KMT AI Server v2 (Text, Image & File Ready!) - Active Keys: ${keys.length}`);
+  res.send(`KMT AI Server v3 (Dual Engine + Creator Profile Ready!) - Active Keys: ${keys.length}`);
 });
 
-// Sketchware App မှ စာ၊ ပုံ (သို့မဟုတ်) ဖိုင် ပို့မေးမြန်းရန်
 app.post('/chat', async (req, res) => {
   const userMessage = req.body.message || "";
-  const imageBase64 = req.body.image || null; // App မှ ပို့လိုက်သော ပုံ (Base64)
-  const fileName = req.body.fileName || "";    // ဖိုင်နာမည် (ဥပမာ- test.txt)
-  const fileContent = req.body.fileContent || ""; // ဖိုင်ထဲမှ စာသားများ
+  const imageBase64 = req.body.image || null;
+  const fileName = req.body.fileName || "";
+  const fileContent = req.body.fileContent || "";
 
   const apiKeys = getApiKeys();
   if (apiKeys.length === 0) {
     return res.json({ reply: "KMT Server တွင် Key မထည့်ရသေးပါ။" });
   }
 
-  // မော်ဒယ် ရွေးချယ်ခြင်း (ပုံပါလျှင် Vision Model သုံးမည်၊ မပါလျှင် Text Model သုံးမည်)
-  const selectedModel = imageBase64 
-    ? 'qwen/qwen3.8-27b' 
-    : 'openai/gpt-oss-120b';
+  // ဖန်တီးသူ ကျော်မင်းထွန်း (KMT) အကြောင်း မေးခြင်း ရှိ/မရှိ စစ်ဆေးခြင်း
+  const lowerMsg = userMessage.toLowerCase();
+  const isCreatorQuery =
+    lowerMsg.includes('kmt') ||
+    lowerMsg.includes('kyaw min tun') ||
+    userMessage.includes('ကျော်မင်းထွန်း') ||
+    userMessage.includes('ရီးစား') ||
+    userMessage.includes('ရည်းစား') ||
+    userMessage.includes('ချစ်သူ') ||
+    userMessage.includes('ဖန်တီး');
 
-  // AI ထံ ပို့မည့် Message ပုံစံ တည်ဆောက်ခြင်း
-  let finalUserContent;
-
-  if (imageBase64) {
-    // ပုံ ပါလာသည့်အခါ Multimodal Format ဖြင့် ပို့ခြင်း
-    const promptText = userMessage.trim().length > 0 
-      ? userMessage 
-      : "ဒီပုံထဲမှာ ဘာတွေပါလဲ အသေးစိတ် ရှင်းပြပေးပါ။";
-
-    // Base64 တွင် data:image/... prefix မပါလာပါက အလိုအလျောက် ထည့်ပေးခြင်း
-    const formattedImage = imageBase64.startsWith('data:image') 
-      ? imageBase64 
-      : `data:image/jpeg;base64,${imageBase64}`;
-
-    finalUserContent = [
-      { type: 'text', text: promptText },
-      { type: 'image_url', image_url: { url: formattedImage } }
-    ];
-  } else if (fileContent.trim().length > 0) {
-    // စာသားဖိုင် ပါလာသည့်အခါ ဖိုင်အကြောင်းအရာနှင့် မေးခွန်းကို ပေါင်းစပ်ပို့ခြင်း
-    const promptText = userMessage.trim().length > 0 
-      ? userMessage 
-      : "ဒီဖိုင်ထဲက အကြောင်းအရာကို အကျဉ်းချုပ် ရှင်းပြပေးပါ။";
-
-    finalUserContent = `[ဖိုင်အမည်: ${fileName}]\n\nဖိုင်အတွင်းမှ အချက်အလက်များ:\n"""\n${fileContent}\n"""\n\nမေးခွန်း: ${promptText}`;
-  } else {
-    // သာမန် စာသားသီးသန့် မေးမြန်းခြင်း
-    finalUserContent = userMessage || "မင်္ဂလာပါ";
-  }
+  const creatorKnowledge = isCreatorQuery
+    ? `\n\n[Creator Profile & Special Instructions]:
+- Name: ကျော်မင်းထွန်း (Kyaw Min Tun - KMT)
+- Hometown: မြန်မာနိုင်ငံ၊ မကွေးတိုင်းဒေသကြီး၊ ချောက်မြို့ (Chauk) ဇာတိ ဖြစ်ပါသည်။
+- About: KMT AI Assistant App ကို ဖန်တီးရေးသားသူ (Creator & Developer) ဖြစ်ပြီး Android App ဖန်တီးခြင်း၊ Photoshop ဒီဇိုင်းပိုင်းနှင့် နည်းပညာပိုင်းများကို အထူးဝါသနာပါသူ ဖြစ်ပါသည်။
+- Contact Info:
+  • Telegram: @kyawmintunchk
+  • TikTok: kmt.coder
+  • Phone / Viber: 09401565816 (Viber လည်း အသုံးပြုပါသည်)
+- Special Rule for Girlfriend/Love Life Questions: If the user asks about his girlfriend, love life, or first love (ရီးစား / ရည်းစား / ချစ်သူ / အချစ်ရေး), reply playfully in Burmese using this exact vibe/meaning: "အဲဒါတော့ မပြောရဲဘူးခင်ဗျာ ဆရာသမားကို ကြောက်ရတယ် 😁 ဆရာ့ခွင့်ပြုချက်ရရင်တော့ အကုန်ပြောပြမယ်၊ ကျွန်တော် အကုန်သိတယ် သူ့ငယ်ချစ်ဦးကအစ အကုန်လေ့လာထားတာပါ!"`
+    : "";
 
   const shuffledKeys = apiKeys.sort(() => 0.5 - Math.random());
 
   for (const key of shuffledKeys) {
     try {
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      let finalPromptForBurmeseModel = "";
+
+      // အဆင့် (၁) ပုံပါလာပါက Vision Model ဖြင့် အင်္ဂလိပ်လို အရင်ဖတ်ခိုင်းခြင်း
+      if (imageBase64) {
+        const formattedImage = imageBase64.startsWith('data:image')
+          ? imageBase64
+          : `data:image/jpeg;base64,${imageBase64}`;
+
+        const visionRes = await fetch('https://groq.com', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${key}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: 'qwen/qwen3.8-27b',
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: 'Describe everything you see in this image in clear, detailed English (people, appearance, clothing, objects, text, background, mood).' },
+                  { type: 'image_url', image_url: { url: formattedImage } }
+                ]
+              }
+            ]
+          })
+        });
+
+        const visionData = await visionRes.json();
+        if (!visionRes.ok || !visionData.choices || !visionData.choices[0]?.message?.content) {
+          continue;
+        }
+
+        const imageDescription = visionData.choices[0].message.content.trim();
+        const userQuestion = userMessage.trim().length > 0 ? userMessage : "ဒီပုံထဲမှာ ဘာတွေပါလဲ ရှင်းပြပေးပါ။";
+
+        finalPromptForBurmeseModel = `[The user uploaded an image. Visual description: "${imageDescription}"]\n\nUser's question: ${userQuestion}\n\nPlease answer directly and naturally in Burmese based on the image description above.`;
+
+      } else if (fileContent.trim().length > 0) {
+        const promptText = userMessage.trim().length > 0
+          ? userMessage
+          : "ဒီဖိုင်ထဲက အကြောင်းအရာကို အကျဉ်းချုပ် ရှင်းပြပေးပါ။";
+        finalPromptForBurmeseModel = `[ဖိုင်အမည်: ${fileName}]\n\nဖိုင်အတွင်းမှ အချက်အလက်များ:\n"""\n${fileContent}\n"""\n\nမေးခွန်း: ${promptText}`;
+      } else {
+        finalPromptForBurmeseModel = userMessage || "မင်္ဂလာပါ";
+      }
+
+      // အဆင့် (၂) မြန်မာစာ အရမ်းတော်သော openai/gpt-oss-120b ဖြင့် အဖြေထုတ်ပေးခြင်း
+      const chatRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${key}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          model: selectedModel,
+          model: 'openai/gpt-oss-120b',
           messages: [
-            { role: 'system', content: 'You are KMT, a helpful and polite AI assistant. Reply in Burmese unless asked otherwise.' },
-            { role: 'user', content: finalUserContent }
+            {
+              role: 'system',
+              content: `You are KMT, a helpful, friendly, and polite AI assistant created by Kyaw Min Tun (ကျော်မင်းထွန်း). Always reply in natural, fluent Burmese (Myanmar language) unless the user asks for another language.${creatorKnowledge}`
+            },
+            {
+              role: 'user',
+              content: finalPromptForBurmeseModel
+            }
           ]
         })
       });
 
-      const data = await response.json();
-      if (response.ok && data.choices && data.choices[0]?.message?.content) {
-        return res.json({ reply: data.choices[0].message.content.trim() });
+      const chatData = await chatRes.json();
+      if (chatRes.ok && chatData.choices && chatData.choices[0]?.message?.content) {
+        return res.json({ reply: chatData.choices[0].message.content.trim() });
       }
     } catch (error) {
       continue;
@@ -101,4 +139,4 @@ app.post('/chat', async (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`KMT Server v2 running on port ${PORT}`));
+app.listen(PORT, () => console.log(`KMT Server v3 running on port ${PORT}`));
