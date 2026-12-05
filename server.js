@@ -34,15 +34,14 @@ app.post('/chat', async (req, res) => {
   // Key တစ်ခု Limit ပြည့်သွားပါက နောက် Key တစ်ခုသို့ အလိုအလျောက် ပြောင်းသုံးမည်
   for (const key of shuffledKeys) {
     try {
-            const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-
+      const response = await fetch('https://groq.com', {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${key}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
+          model: 'openai/gpt-oss-120b',
           messages: [
             { role: 'system', content: 'You are KMT, a helpful and polite AI assistant.' },
             { role: 'user', content: userMessage }
