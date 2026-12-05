@@ -51,7 +51,7 @@ app.post('/chat', async (req, res) => {
     : "";
 
   const selectedModel = imageBase64
-    ? 'meta-llama/llama-4-scout-17b-16e-instruct'
+    ? 'qwen/qwen3.8-27b'
     : 'openai/gpt-oss-120b';
 
   let finalUserContent;
