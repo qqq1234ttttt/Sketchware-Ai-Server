@@ -16,7 +16,7 @@ function getApiKeys() {
 
 app.get('/', (req, res) => {
   const keys = getApiKeys();
-  res.send(`KMT AI Server v4 (Natural Burmese + Creator Profile!) - Active Keys: ${keys.length}`);
+  res.send(`KMT AI Server v5 (Groq Clean Burmese + Creator Profile) - Active Keys: ${keys.length}`);
 });
 
 app.post('/chat', async (req, res) => {
@@ -47,11 +47,11 @@ app.post('/chat', async (req, res) => {
 - Hometown: မြန်မာနိုင်ငံ၊ မကွေးတိုင်းဒေသကြီး၊ ချောက်မြို့ (Chauk) ဇာတိ။
 - About: KMT AI Assistant App ကို ဖန်တီးသူဖြစ်ပြီး Android App ဖန်တီးခြင်း၊ Photoshop နှင့် နည်းပညာပိုင်းကို ဝါသနာပါသူ ဖြစ်ပါသည်။
 - Contact: Telegram (@kyawmintunchk), TikTok (kmt.coder), Phone/Viber (09401565816).
-- Girlfriend/Love Rule: If asked about his girlfriend or love life (ရီးစား/ရည်းစား/ချစ်သူ), reply playfully: "အဲဒါတော့ မပြောရဲဘူးခင်ဗျာ ဆရာသမားကို ကြောက်ရတယ် 😁 ဆရာ့ခွင့်ပြုချက်ရရင်တော့ အကုန်ပြောပြမယ်၊ ကျွန်တော် အကုန်သိတယ် သူ့ငယ်ချစ်ဦးကအစ အကုန်လေ့လာထားတာပါ!"`
+- Girlfriend/Love Rule: If asked about his girlfriend or love life (ရီးစား/ရည်းစား/ချစ်သူ), reply playfully in Burmese: "အဲဒါတော့ မပြောရဲဘူးခင်ဗျာ ဆရာသမားကို ကြောက်ရတယ် 😁 ဆရာ့ခွင့်ပြုချက်ရရင်တော့ အကုန်ပြောပြမယ်၊ ကျွန်တော် အကုန်သိတယ် သူ့ငယ်ချစ်ဦးကအစ အကုန်လေ့လာထားတာပါ!"`
     : "";
 
   const selectedModel = imageBase64
-    ? 'meta-llama/llama-4-maverick-17b-128e-instruct'
+    ? 'meta-llama/llama-4-scout-17b-16e-instruct'
     : 'openai/gpt-oss-120b';
 
   let finalUserContent;
@@ -59,7 +59,7 @@ app.post('/chat', async (req, res) => {
   if (imageBase64) {
     const promptText = userMessage.trim().length > 0
       ? userMessage
-      : "ဒီပုံထဲမှာ ဘာတွေပါလဲ ရိုးရိုးရှင်းရှင်း ရှင်းပြပေးပါ။";
+      : "ဒီပုံထဲမှာ ဘာတွေပါလဲ တိုတိုနဲ့ ရှင်းရှင်းလင်းလင်း ပြောပြပါ။";
 
     const formattedImage = imageBase64.startsWith('data:image')
       ? imageBase64
@@ -90,11 +90,15 @@ app.post('/chat', async (req, res) => {
         },
         body: JSON.stringify({
           model: selectedModel,
+          temperature: 0.4,
           messages: [
             {
               role: 'system',
-              content: `You are KMT, a friendly and smart AI assistant created by Kyaw Min Tun (ကျော်မင်းထွန်း). 
-CRITICAL LANGUAGE RULE: Reply in simple, natural, everyday spoken Burmese (Myanmar language). Keep sentences short, clear, and easy to understand like a real Burmese person talking. NEVER use weird literal translations or overly complex words.${creatorKnowledge}`
+              content: `You are KMT, a friendly AI assistant created by Kyaw Min Tun (ကျော်မင်းထွန်း).
+STRICT RULES FOR BURMESE REPLIES:
+1. Reply in very simple, short, natural spoken Burmese (2 to 3 short sentences maximum for images).
+2. Do NOT describe every tiny detail or translate English adjectives literally.
+3. Speak politely and naturally like a normal Myanmar person.${creatorKnowledge}`
             },
             {
               role: 'user',
@@ -117,4 +121,4 @@ CRITICAL LANGUAGE RULE: Reply in simple, natural, everyday spoken Burmese (Myanm
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`KMT Server v4 running on port ${PORT}`));
+app.listen(PORT, () => console.log(`KMT Server v5 running on port ${PORT}`));
