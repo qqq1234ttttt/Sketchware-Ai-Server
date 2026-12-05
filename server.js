@@ -34,8 +34,8 @@ app.post('/chat', async (req, res) => {
   // Key တစ်ခု Limit ပြည့်သွားပါက နောက် Key တစ်ခုသို့ အလိုအလျောက် ပြောင်းသုံးမည်
   for (const key of shuffledKeys) {
     try {
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions
-', {
+            const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${key}`,
