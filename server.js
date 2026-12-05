@@ -17,8 +17,8 @@ function getApiKeys() {
 // အင်္ဂလိပ်စာမှ မြန်မာဘာသာသို့ ၁၀၀% မှန်ကန်စွာ ပြန်ဆိုပေးသည့် Function (API Key မလိုပါ)
 async function translateToBurmese(englishText) {
   try {
-    const translateHost = "https://googleapis.com";
-    const url = "https://" + translateHost + "/translate_a/single?client=gtx&sl=en&tl=my&dt=t&q=" + encodeURIComponent(englishText);
+    const translateHost = "https://translate.googleapis.com";
+    const url = translateHost + "/translate_a/single?client=gtx&sl=en&tl=my&dt=t&q=" + encodeURIComponent(englishText);
     const res = await fetch(url);
     const data = await res.json();
     if (data && data[0]) {
