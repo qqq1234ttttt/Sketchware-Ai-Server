@@ -1,8 +1,11 @@
 const express = require('express');
 const app = express();
-app.use(express.json());
 
-// Render ရဲ့ Environment Variables ထဲက GROQ_KEY_1, GROQ_KEY_2, GROQ_KEY_3... အားလုံးကို အလိုအလျောက် ရှာဖတ်ခြင်း
+// ပုံ (Base64) နှင့် ဖိုင်ဆိုဒ်ကြီးများ လက်ခံနိုင်ရန် 15MB အထိ တိုးမြှင့်ထားခြင်း
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ limit: '15mb', extended: true }));
+
+// Render ရဲ့ Environment Variables ထဲက GROQ_KEY_1, GROQ_KEY_2... အားလုံးကို ရှာဖတ်ခြင်း
 function getApiKeys() {
   const keys = [];
   for (const [envName, envValue] of Object.entries(process.env)) {
@@ -13,25 +16,61 @@ function getApiKeys() {
   return keys;
 }
 
-// Server အလုပ်လုပ်/မလုပ် နှင့် Key ဘယ်နှစ်ခု ချိတ်ထားလဲ စစ်ဆေးရန်
+// Server အခြေအနေ စစ်ဆေးရန်
 app.get('/', (req, res) => {
   const keys = getApiKeys();
-  res.send(`KMT AI Server is Running! (Active Keys: ${keys.length})`);
+  res.send(`KMT AI Server v2 (Text, Image & File Ready!) - Active Keys: ${keys.length}`);
 });
 
-// Sketchware App မှ စာပို့မေးမြန်းရန်
+// Sketchware App မှ စာ၊ ပုံ (သို့မဟုတ်) ဖိုင် ပို့မေးမြန်းရန်
 app.post('/chat', async (req, res) => {
-  const userMessage = req.body.message || "မင်္ဂလာပါ";
-  const apiKeys = getApiKeys();
+  const userMessage = req.body.message || "";
+  const imageBase64 = req.body.image || null; // App မှ ပို့လိုက်သော ပုံ (Base64)
+  const fileName = req.body.fileName || "";    // ဖိုင်နာမည် (ဥပမာ- test.txt)
+  const fileContent = req.body.fileContent || ""; // ဖိုင်ထဲမှ စာသားများ
 
+  const apiKeys = getApiKeys();
   if (apiKeys.length === 0) {
-    return res.json({ reply: "Render Server တွင် GROQ_KEY_1 မထည့်ရသေးပါ။" });
+    return res.json({ reply: "KMT Server တွင် Key မထည့်ရသေးပါ။" });
   }
 
-  // Key များကို ကျပန်း (Random) အစီအစဉ် စီခြင်း (ဝန်မပိစေရန်)
+  // မော်ဒယ် ရွေးချယ်ခြင်း (ပုံပါလျှင် Vision Model သုံးမည်၊ မပါလျှင် Text Model သုံးမည်)
+  const selectedModel = imageBase64 
+    ? 'meta-llama/llama-4-scout-17b-16e-instruct' 
+    : 'openai/gpt-oss-120b';
+
+  // AI ထံ ပို့မည့် Message ပုံစံ တည်ဆောက်ခြင်း
+  let finalUserContent;
+
+  if (imageBase64) {
+    // ပုံ ပါလာသည့်အခါ Multimodal Format ဖြင့် ပို့ခြင်း
+    const promptText = userMessage.trim().length > 0 
+      ? userMessage 
+      : "ဒီပုံထဲမှာ ဘာတွေပါလဲ အသေးစိတ် ရှင်းပြပေးပါ။";
+
+    // Base64 တွင် data:image/... prefix မပါလာပါက အလိုအလျောက် ထည့်ပေးခြင်း
+    const formattedImage = imageBase64.startsWith('data:image') 
+      ? imageBase64 
+      : `data:image/jpeg;base64,${imageBase64}`;
+
+    finalUserContent = [
+      { type: 'text', text: promptText },
+      { type: 'image_url', image_url: { url: formattedImage } }
+    ];
+  } else if (fileContent.trim().length > 0) {
+    // စာသားဖိုင် ပါလာသည့်အခါ ဖိုင်အကြောင်းအရာနှင့် မေးခွန်းကို ပေါင်းစပ်ပို့ခြင်း
+    const promptText = userMessage.trim().length > 0 
+      ? userMessage 
+      : "ဒီဖိုင်ထဲက အကြောင်းအရာကို အကျဉ်းချုပ် ရှင်းပြပေးပါ။";
+
+    finalUserContent = `[ဖိုင်အမည်: ${fileName}]\n\nဖိုင်အတွင်းမှ အချက်အလက်များ:\n"""\n${fileContent}\n"""\n\nမေးခွန်း: ${promptText}`;
+  } else {
+    // သာမန် စာသားသီးသန့် မေးမြန်းခြင်း
+    finalUserContent = userMessage || "မင်္ဂလာပါ";
+  }
+
   const shuffledKeys = apiKeys.sort(() => 0.5 - Math.random());
 
-  // Key တစ်ခု Limit ပြည့်သွားပါက နောက် Key တစ်ခုသို့ အလိုအလျောက် ပြောင်းသုံးမည်
   for (const key of shuffledKeys) {
     try {
       const response = await fetch('https://groq.com', {
@@ -41,10 +80,10 @@ app.post('/chat', async (req, res) => {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          model: 'openai/gpt-oss-120b',
+          model: selectedModel,
           messages: [
-            { role: 'system', content: 'You are KMT, a helpful and polite AI assistant.' },
-            { role: 'user', content: userMessage }
+            { role: 'system', content: 'You are KMT, a helpful and polite AI assistant. Reply in Burmese unless asked otherwise.' },
+            { role: 'user', content: finalUserContent }
           ]
         })
       });
@@ -54,12 +93,12 @@ app.post('/chat', async (req, res) => {
         return res.json({ reply: data.choices[0].message.content.trim() });
       }
     } catch (error) {
-      continue; // ယခု Key Error တက်လျှင် (သို့မဟုတ်) Token ကုန်သွားလျှင် နောက် Key တစ်ခု ဆက်စမ်းမည်
+      continue;
     }
   }
 
-  res.json({ reply: "လက်ရှိ API Key အားလုံး Token Limit ပြည့်နေပါသည်။ နောက်မှ ပြန်ကြိုးစားပါ။" });
+  res.json({ reply: "လက်ရှိ KMT စနစ် Key Limit ပြည့်နေပါသည်။ နောက်မှ ပြန်ကြိုးစားပါ။" });
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`KMT Server running on port ${PORT}`));
+app.listen(PORT, () => console.log(`KMT Server v2 running on port ${PORT}`));
