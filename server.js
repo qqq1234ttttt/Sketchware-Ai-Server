@@ -73,7 +73,7 @@ app.post('/chat', async (req, res) => {
 
   for (const key of shuffledKeys) {
     try {
-      const response = await fetch('https://groq.com', {
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${key}`,
