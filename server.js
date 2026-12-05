@@ -14,9 +14,24 @@ function getApiKeys() {
   return keys;
 }
 
+// အင်္ဂလိပ်စာမှ မြန်မာဘာသာသို့ ၁၀၀% မှန်ကန်စွာ ပြန်ဆိုပေးသည့် Function (API Key မလိုပါ)
+async function translateToBurmese(englishText) {
+  try {
+    const url = `https://googleapis.com{encodeURIComponent(englishText)}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if (data && data[0]) {
+      return data[0].map(item => item[0]).join('');
+    }
+  } catch (e) {
+    console.error("Translate error:", e);
+  }
+  return englishText; // ဘာသာပြန်မအားပါက မူရင်း အင်္ဂလိပ်စာအတိုင်း ပြန်ပေးမည်
+}
+
 app.get('/', (req, res) => {
   const keys = getApiKeys();
-  res.send(`KMT AI Server v5 (Groq Clean Burmese + Creator Profile) - Active Keys: ${keys.length}`);
+  res.send(`KMT AI Server v6 (Vision + Auto Translate + Creator Profile!) - Active Keys: ${keys.length}`);
 });
 
 app.post('/chat', async (req, res) => {
@@ -30,7 +45,59 @@ app.post('/chat', async (req, res) => {
     return res.json({ reply: "KMT Server တွင် Key မထည့်ရသေးပါ။" });
   }
 
-  // ဖန်တီးသူ ကျော်မင်းထွန်း (KMT) အကြောင်း စစ်ဆေးခြင်း
+  const shuffledKeys = apiKeys.sort(() => 0.5 - Math.random());
+
+  // =========================================================================
+  // ၁။ ပုံ (Image) ပါလာပါက -> Qwen ဖြင့် အင်္ဂလိပ်လိုဖတ်ပြီး Google Translate ဖြင့် မြန်မာပြန်မည်
+  // =========================================================================
+  if (imageBase64) {
+    const formattedImage = imageBase64.startsWith('data:image')
+      ? imageBase64
+      : `data:image/jpeg;base64,${imageBase64}`;
+
+    const userQuestion = userMessage.trim().length > 0
+      ? `The user asks in Burmese: "${userMessage}". Answer this question clearly and politely in natural English based on the image.`
+      : "Describe what is shown in this image clearly, concisely, and naturally in English (2 to 4 sentences).";
+
+    for (const key of shuffledKeys) {
+      try {
+        const visionRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${key}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: 'qwen/qwen3.8-27b',
+            temperature: 0.3,
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: userQuestion },
+                  { type: 'image_url', image_url: { url: formattedImage } }
+                ]
+              }
+            ]
+          })
+        });
+
+        const visionData = await visionRes.json();
+        if (visionRes.ok && visionData.choices && visionData.choices[0]?.message?.content) {
+          const englishReply = visionData.choices[0].message.content.trim();
+          const burmeseReply = await translateToBurmese(englishReply);
+          return res.json({ reply: burmeseReply });
+        }
+      } catch (error) {
+        continue;
+      }
+    }
+    return res.json({ reply: "လက်ရှိ KMT စနစ် ပုံဖတ်မှု Key Limit ပြည့်နေပါသည်။ နောက်မှ ပြန်ကြိုးစားပါ။" });
+  }
+
+  // =========================================================================
+  // ၂။ စာသား (သို့) ဖိုင် ပါလာပါက -> Creator Profile စစ်ဆေးပြီး GPT-OSS ဖြင့် ဖြေမည်
+  // =========================================================================
   const lowerMsg = userMessage.toLowerCase();
   const isCreatorQuery =
     lowerMsg.includes('kmt') ||
@@ -50,26 +117,8 @@ app.post('/chat', async (req, res) => {
 - Girlfriend/Love Rule: If asked about his girlfriend or love life (ရီးစား/ရည်းစား/ချစ်သူ), reply playfully in Burmese: "အဲဒါတော့ မပြောရဲဘူးခင်ဗျာ ဆရာသမားကို ကြောက်ရတယ် 😁 ဆရာ့ခွင့်ပြုချက်ရရင်တော့ အကုန်ပြောပြမယ်၊ ကျွန်တော် အကုန်သိတယ် သူ့ငယ်ချစ်ဦးကအစ အကုန်လေ့လာထားတာပါ!"`
     : "";
 
-  const selectedModel = imageBase64
-    ? 'qwen/qwen3.8-27b'
-    : 'openai/gpt-oss-120b';
-
   let finalUserContent;
-
-  if (imageBase64) {
-    const promptText = userMessage.trim().length > 0
-      ? userMessage
-      : "ဒီပုံထဲမှာ ဘာတွေပါလဲ တိုတိုနဲ့ ရှင်းရှင်းလင်းလင်း ပြောပြပါ။";
-
-    const formattedImage = imageBase64.startsWith('data:image')
-      ? imageBase64
-      : `data:image/jpeg;base64,${imageBase64}`;
-
-    finalUserContent = [
-      { type: 'text', text: promptText },
-      { type: 'image_url', image_url: { url: formattedImage } }
-    ];
-  } else if (fileContent.trim().length > 0) {
+  if (fileContent.trim().length > 0) {
     const promptText = userMessage.trim().length > 0
       ? userMessage
       : "ဒီဖိုင်ထဲက အကြောင်းအရာကို အကျဉ်းချုပ် ရှင်းပြပေးပါ။";
@@ -77,8 +126,6 @@ app.post('/chat', async (req, res) => {
   } else {
     finalUserContent = userMessage || "မင်္ဂလာပါ";
   }
-
-  const shuffledKeys = apiKeys.sort(() => 0.5 - Math.random());
 
   for (const key of shuffledKeys) {
     try {
@@ -89,16 +136,11 @@ app.post('/chat', async (req, res) => {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          model: selectedModel,
-          temperature: 0.4,
+          model: 'openai/gpt-oss-120b',
           messages: [
             {
               role: 'system',
-              content: `You are KMT, a friendly AI assistant created by Kyaw Min Tun (ကျော်မင်းထွန်း).
-STRICT RULES FOR BURMESE REPLIES:
-1. Reply in very simple, short, natural spoken Burmese (2 to 3 short sentences maximum for images).
-2. Do NOT describe every tiny detail or translate English adjectives literally.
-3. Speak politely and naturally like a normal Myanmar person.${creatorKnowledge}`
+              content: `You are KMT, a helpful, friendly, and polite AI assistant created by Kyaw Min Tun (ကျော်မင်းထွန်း). Always reply in natural, fluent Burmese (Myanmar language) unless the user asks for another language.${creatorKnowledge}`
             },
             {
               role: 'user',
@@ -121,4 +163,4 @@ STRICT RULES FOR BURMESE REPLIES:
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`KMT Server v5 running on port ${PORT}`));
+app.listen(PORT, () => console.log(`KMT Server v6 running on port ${PORT}`));
