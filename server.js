@@ -29,10 +29,9 @@ async function translateToBurmese(englishText) {
   }
   return englishText; // ဘာသာပြန်မအားပါက မူရင်း အင်္ဂလိပ်စာအတိုင်း ပြန်ပေးမည်
 }
-
 app.get('/', (req, res) => {
   const keys = getApiKeys();
-  res.send(`KMT AI Server v6 (Vision + Auto Translate + Creator Profile!) - Active Keys: ${keys.length}`);
+  res.send(`KMT AI Server v7 (Chat Memory + Vision + Creator Profile!) - Active Keys: ${keys.length}`);
 });
 
 app.post('/chat', async (req, res) => {
@@ -40,6 +39,7 @@ app.post('/chat', async (req, res) => {
   const imageBase64 = req.body.image || null;
   const fileName = req.body.fileName || "";
   const fileContent = req.body.fileContent || "";
+  const chatHistory = Array.isArray(req.body.history) ? req.body.history : [];
 
   const apiKeys = getApiKeys();
   if (apiKeys.length === 0) {
@@ -48,9 +48,7 @@ app.post('/chat', async (req, res) => {
 
   const shuffledKeys = apiKeys.sort(() => 0.5 - Math.random());
 
-  // =========================================================================
-  // ၁။ ပုံ (Image) ပါလာပါက -> Qwen ဖြင့် အင်္ဂလိပ်လိုဖတ်ပြီး Google Translate ဖြင့် မြန်မာပြန်မည်
-  // =========================================================================
+  // ၁။ ပုံ (Image) ပါလာပါက -> Qwen ဖြင့် ဖတ်ပြီး Google Translate ဖြင့် မြန်မာပြန်မည်
   if (imageBase64) {
     const formattedImage = imageBase64.startsWith('data:image')
       ? imageBase64
@@ -60,9 +58,10 @@ app.post('/chat', async (req, res) => {
       ? `The user asks in Burmese: "${userMessage}". Answer this question clearly and politely in natural English based on the image.`
       : "Describe what is shown in this image clearly, concisely, and naturally in English (2 to 4 sentences).";
 
+    const groqUrl = "https://groq.com";
     for (const key of shuffledKeys) {
       try {
-        const visionRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        const visionRes = await fetch(groqUrl, {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${key}`,
@@ -96,9 +95,7 @@ app.post('/chat', async (req, res) => {
     return res.json({ reply: "လက်ရှိ KMT စနစ် ပုံဖတ်မှု Key Limit ပြည့်နေပါသည်။ နောက်မှ ပြန်ကြိုးစားပါ။" });
   }
 
-  // =========================================================================
-  // ၂။ စာသား (သို့) ဖိုင် ပါလာပါက -> Creator Profile စစ်ဆေးပြီး GPT-OSS ဖြင့် ဖြေမည်
-  // =========================================================================
+  // ၂။ စာသား နှင့် ဖိုင် (Chat Memory ပါဝင်သည်)
   const lowerMsg = userMessage.toLowerCase();
   const isCreatorQuery =
     lowerMsg.includes('kmt') ||
@@ -128,9 +125,38 @@ app.post('/chat', async (req, res) => {
     finalUserContent = userMessage || "မင်္ဂလာပါ";
   }
 
+  // System Prompt + Chat History + Current Message ပေါင်းစပ်ခြင်း
+  const messagesPayload = [
+    {
+      role: 'system',
+      content: `You are KMT, a smart, helpful, and polite AI assistant created by Kyaw Min Tun (ကျော်မင်းထွန်း).
+CRITICAL RULES:
+1. Always understand the conversation history and context. When the user asks to modify, fix, or update previous code or answers, directly apply the changes to the previous output.
+2. Always reply in natural, fluent Burmese unless asked otherwise.
+3. When writing HTML/JS code requiring sound or music, NEVER use fake external files like "birthday.mp3"; generate real playable sound using JavaScript Web Audio API.${creatorKnowledge}`
+    }
+  ];
+
+  // အရှေ့က စကားဝိုင်းဟောင်းများ ထည့်သွင်းခြင်း
+  for (const h of chatHistory) {
+    if (h && h.role && h.content) {
+      messagesPayload.push({
+        role: h.role === 'user' ? 'user' : 'assistant',
+        content: String(h.content)
+      });
+    }
+  }
+
+  // လက်ရှိ မေးခွန်းအသစ် ထည့်သွင်းခြင်း
+  messagesPayload.push({
+    role: 'user',
+    content: finalUserContent
+  });
+
+  const groqUrl = "https://api.groq.com/openai/v1/chat/completions";
   for (const key of shuffledKeys) {
     try {
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      const response = await fetch(groqUrl, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${key}`,
@@ -138,16 +164,7 @@ app.post('/chat', async (req, res) => {
         },
         body: JSON.stringify({
           model: 'openai/gpt-oss-120b',
-          messages: [
-            {
-              role: 'system',
-              content: `You are KMT, a helpful, friendly, and polite AI assistant created by Kyaw Min Tun (ကျော်မင်းထွန်း). Always reply in natural, fluent Burmese (Myanmar language) unless the user asks for another language.${creatorKnowledge}`
-            },
-            {
-              role: 'user',
-              content: finalUserContent
-            }
-          ]
+          messages: messagesPayload
         })
       });
 
@@ -164,4 +181,5 @@ app.post('/chat', async (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`KMT Server v6 running on port ${PORT}`));
+app.listen(PORT, () => console.log(`KMT Server v7 running on port ${PORT}`));
+          
