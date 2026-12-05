@@ -65,7 +65,7 @@ app.post('/chat', async (req, res) => {
           ? imageBase64
           : `data:image/jpeg;base64,${imageBase64}`;
 
-        const visionRes = await fetch('https://groq.com', {
+        const visionRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${key}`,
