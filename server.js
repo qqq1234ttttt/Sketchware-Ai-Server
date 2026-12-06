@@ -4,18 +4,20 @@ const app = express();
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ limit: '15mb', extended: true }));
 
-function getApiKeys() {
-  const keys = [];
-  for (const [envName, envValue] of Object.entries(process.env)) {
+// GROQ_KEY_1 -> "Key 1", GROQ_KEY_2 -> "Key 2" စသဖြင့် နာမည်နှင့်တကွ ရှာဖတ်ခြင်း
+function getApiKeysWithNames() {
+  const keyList = [];
+  const sortedEntries = Object.entries(process.env).sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [envName, envValue] of sortedEntries) {
     if (envName.startsWith('GROQ_KEY_') && envValue && envValue.trim().length > 0) {
-      keys.push(envValue.trim());
+      const label = envName.replace('GROQ_KEY_', 'Key ');
+      keyList.push({ label: label, key: envValue.trim() });
     }
   }
-  return keys;
+  return keyList;
 }
 
-// အင်္ဂလိပ်စာမှ မြန်မာဘာသာသို့ ၁၀၀% မှန်ကန်စွာ ပြန်ဆိုပေးသည့် Function (API Key မလိုပါ)
-async function translateToBurmese(englishText) {
+async function translateText(text, sl, tl) {
   try {
     const translateHost = "https://translate.googleapis.com";
     const url = translateHost + "/translate_a/single?client=gtx&sl=en&tl=my&dt=t&q=" + encodeURIComponent(englishText);
@@ -27,11 +29,12 @@ async function translateToBurmese(englishText) {
   } catch (e) {
     console.error("Translate error:", e);
   }
-  return englishText; // ဘာသာပြန်မအားပါက မူရင်း အင်္ဂလိပ်စာအတိုင်း ပြန်ပေးမည်
+  return text;
 }
+
 app.get('/', (req, res) => {
-  const keys = getApiKeys();
-  res.send(`KMT AI Server v7 (Chat Memory + Vision + Creator Profile!) - Active Keys: ${keys.length}`);
+  const keys = getApiKeysWithNames();
+  res.send(`KMT AI Server v8 (Active Key Tracker + AI Image Gen + Vision!) - Active Keys: ${keys.length}`);
 });
 
 app.post('/chat', async (req, res) => {
@@ -41,14 +44,50 @@ app.post('/chat', async (req, res) => {
   const fileContent = req.body.fileContent || "";
   const chatHistory = Array.isArray(req.body.history) ? req.body.history : [];
 
-  const apiKeys = getApiKeys();
+  const apiKeys = getApiKeysWithNames();
   if (apiKeys.length === 0) {
-    return res.json({ reply: "KMT Server တွင် Key မထည့်ရသေးပါ။" });
+    return res.json({ reply: "KMT Server တွင် Key မထည့်ရသေးပါ။", usedKey: "None" });
+  }
+
+  const lowerMsg = userMessage.toLowerCase();
+
+  // =========================================================================
+  // ၁။ AI ပုံထုတ်ပေးရန် ခိုင်းခြင်း ရှိ/မရှိ စစ်ဆေးခြင်း (Image Generation)
+  // =========================================================================
+  const isImageGenRequest = !imageBase64 && (
+    userMessage.includes('ပုံဆွဲ') ||
+    userMessage.includes('ပုံထုတ်') ||
+    userMessage.includes('ပုံဖန်တီး') ||
+    lowerMsg.includes('draw ') ||
+    lowerMsg.includes('generate image') ||
+    lowerMsg.includes('create image')
+  );
+
+  if (isImageGenRequest) {
+    try {
+      // မြန်မာလို ခိုင်းထားပါက AI Image အတွက် အင်္ဂလိပ် Prompt ပြောင်းလဲခြင်း
+      const englishPrompt = await translateText(userMessage, 'my', 'en');
+      const cleanPrompt = englishPrompt.replace(/draw|generate image|create image|picture of|image of/gi, '').trim() || "cute cat digital art";
+      const seed = Math.floor(Math.random() * 100000);
+      const pollinationsHost = "https://pollinations.ai";
+      const generatedImageUrl = pollinationsHost + "/prompt/" + encodeURIComponent(cleanPrompt) + "?width=768&height=768&nologo=true&seed=" + seed;
+
+      return res.json({
+        reply: "KMT AI စနစ်မှ ပုံကို ဖန်တီးပေးလိုက်ပါပြီခင်ဗျာ 🎨",
+        generatedImageUrl: generatedImageUrl,
+        usedKey: "KMT Art Engine"
+      });
+    } catch (e) {
+      return res.json({ reply: "ပုံဖန်တီးရာတွင် အခက်အခဲရှိနေပါသည်။ ခဏအကြာမှ ပြန်ကြိုးစားပါ။", usedKey: "None" });
+    }
   }
 
   const shuffledKeys = apiKeys.sort(() => 0.5 - Math.random());
+  const groqUrl = "https://api.groq.com/openai/v1/chat/completions";
 
-  // ၁။ ပုံ (Image) ပါလာပါက -> Qwen ဖြင့် ဖတ်ပြီး Google Translate ဖြင့် မြန်မာပြန်မည်
+  // =========================================================================
+  // ၂။ ပုံ (Image) ဖတ်ခိုင်းခြင်း (Vision + Auto Translate)
+  // =========================================================================
   if (imageBase64) {
     const formattedImage = imageBase64.startsWith('data:image')
       ? imageBase64
@@ -58,13 +97,12 @@ app.post('/chat', async (req, res) => {
       ? `The user asks in Burmese: "${userMessage}". Answer this question clearly and politely in natural English based on the image.`
       : "Describe what is shown in this image clearly, concisely, and naturally in English (2 to 4 sentences).";
 
-    const groqUrl = "https://groq.com";
-    for (const key of shuffledKeys) {
+    for (const item of shuffledKeys) {
       try {
         const visionRes = await fetch(groqUrl, {
           method: 'POST',
           headers: {
-            'Authorization': `Bearer ${key}`,
+            'Authorization': `Bearer ${item.key}`,
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({
@@ -85,18 +123,19 @@ app.post('/chat', async (req, res) => {
         const visionData = await visionRes.json();
         if (visionRes.ok && visionData.choices && visionData.choices[0]?.message?.content) {
           const englishReply = visionData.choices[0].message.content.trim();
-          const burmeseReply = await translateToBurmese(englishReply);
-          return res.json({ reply: burmeseReply });
+          const burmeseReply = await translateText(englishReply, 'en', 'my');
+          return res.json({ reply: burmeseReply, usedKey: item.label });
         }
       } catch (error) {
         continue;
       }
     }
-    return res.json({ reply: "လက်ရှိ KMT စနစ် ပုံဖတ်မှု Key Limit ပြည့်နေပါသည်။ နောက်မှ ပြန်ကြိုးစားပါ။" });
+    return res.json({ reply: "လက်ရှိ KMT စနစ် ပုံဖတ်မှု Key Limit ပြည့်နေပါသည်။ နောက်မှ ပြန်ကြိုးစားပါ။", usedKey: "Limit" });
   }
 
-  // ၂။ စာသား နှင့် ဖိုင် (Chat Memory ပါဝင်သည်)
-  const lowerMsg = userMessage.toLowerCase();
+  // =========================================================================
+  // ၃။ စာသား နှင့် ဖိုင် (Chat Memory + Creator Profile)
+  // =========================================================================
   const isCreatorQuery =
     lowerMsg.includes('kmt') ||
     lowerMsg.includes('kyaw min tun') ||
@@ -125,19 +164,17 @@ app.post('/chat', async (req, res) => {
     finalUserContent = userMessage || "မင်္ဂလာပါ";
   }
 
-  // System Prompt + Chat History + Current Message ပေါင်းစပ်ခြင်း
   const messagesPayload = [
     {
       role: 'system',
       content: `You are KMT, a smart, helpful, and polite AI assistant created by Kyaw Min Tun (ကျော်မင်းထွန်း).
 CRITICAL RULES:
-1. Always understand the conversation history and context. When the user asks to modify, fix, or update previous code or answers, directly apply the changes to the previous output.
+1. Always understand the conversation history and context.
 2. Always reply in natural, fluent Burmese unless asked otherwise.
 3. When writing HTML/JS code requiring sound or music, NEVER use fake external files like "birthday.mp3"; generate real playable sound using JavaScript Web Audio API.${creatorKnowledge}`
     }
   ];
 
-  // အရှေ့က စကားဝိုင်းဟောင်းများ ထည့်သွင်းခြင်း
   for (const h of chatHistory) {
     if (h && h.role && h.content) {
       messagesPayload.push({
@@ -147,19 +184,17 @@ CRITICAL RULES:
     }
   }
 
-  // လက်ရှိ မေးခွန်းအသစ် ထည့်သွင်းခြင်း
   messagesPayload.push({
     role: 'user',
     content: finalUserContent
   });
 
-  const groqUrl = "https://api.groq.com/openai/v1/chat/completions";
-  for (const key of shuffledKeys) {
+  for (const item of shuffledKeys) {
     try {
       const response = await fetch(groqUrl, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${key}`,
+          'Authorization': `Bearer ${item.key}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
@@ -170,16 +205,15 @@ CRITICAL RULES:
 
       const data = await response.json();
       if (response.ok && data.choices && data.choices[0]?.message?.content) {
-        return res.json({ reply: data.choices[0].message.content.trim() });
+        return res.json({ reply: data.choices[0].message.content.trim(), usedKey: item.label });
       }
     } catch (error) {
       continue;
     }
   }
 
-  res.json({ reply: "လက်ရှိ KMT စနစ် Key Limit ပြည့်နေပါသည်။ နောက်မှ ပြန်ကြိုးစားပါ။" });
+  res.json({ reply: "လက်ရှိ KMT စနစ် Key Limit ပြည့်နေပါသည်။ နောက်မှ ပြန်ကြိုးစားပါ။", usedKey: "Limit" });
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`KMT Server v7 running on port ${PORT}`));
-          
+app.listen(PORT, () => console.log(`KMT Server v8 running on port ${PORT}`));
