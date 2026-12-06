@@ -58,6 +58,9 @@ app.post('/chat', async (req, res) => {
     userMessage.includes('ပုံဆွဲ') ||
     userMessage.includes('ပုံထုတ်') ||
     userMessage.includes('ပုံဖန်တီး') ||
+    userMessage.includes('ပုံလေး') ||
+    userMessage.includes('ပုံတစ်ပုံ') ||
+    userMessage.includes('ပုံ') ||
     lowerMsg.includes('draw ') ||
     lowerMsg.includes('generate image') ||
     lowerMsg.includes('create image')
